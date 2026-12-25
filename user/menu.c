@@ -44,6 +44,7 @@
 #include "includes/advanced_aa_f.h"
 #include "includes/crt_full_f.h"
 #include "includes/crt_hyllian_f.h"
+#include "includes/crt_cor_f.h"
 #include "includes/crt_lite_f.h"
 #include "includes/advanced_aa_v.h"
 #include "includes/lcd3x_f.h"
@@ -94,7 +95,7 @@ static char *graphics_options[] = {"Original",       "Bilinear",
                                    "LCD3x",          "Sharp bilinear without scanlines",
                                    "Scale2x",        "Scale2x Plus",
                                    "Scale3x",        "CRT leve",
-                                   "CRT completo",     "CRT Hyllian"};
+                                   "CRT completo",     "CRT Hyllian",      "CRT cores"};
 static char *flux_mode_options[] = {"None", "Yellow", "Blue", "Black"};
 static char *no_yes_options[] = {"No", "Yes"};
 static char *yes_no_options[] = {"Yes", "No"};
@@ -649,6 +650,8 @@ int AdrenalineDraw(SceSize args, void *argp) {
         vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_full_f);
     vita2d_shader *crt_hyllian_shader =
         vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_hyllian_f);
+    vita2d_shader *crt_cor_shader =
+        vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_cor_f);
     vita2d_shader *overlay_shader =
         vita2d_create_shader((SceGxmProgram *)texture_v, (SceGxmProgram *)texture_f);
 
@@ -858,6 +861,8 @@ int AdrenalineDraw(SceSize args, void *argp) {
             shader = crt_full_shader;
         } else if (config.graphics_filtering == 11) {
             shader = crt_hyllian_shader;
+        } else if (config.graphics_filtering == 12) {
+            shader = crt_cor_shader;
         } else {
             shader = opaque_shader;
         }
