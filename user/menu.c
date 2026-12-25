@@ -42,6 +42,8 @@
 #include "utils.h"
 
 #include "includes/advanced_aa_f.h"
+#include "includes/crt_full_f.h"
+#include "includes/crt_lite_f.h"
 #include "includes/advanced_aa_v.h"
 #include "includes/lcd3x_f.h"
 #include "includes/lcd3x_v.h"
@@ -90,7 +92,8 @@ static char *graphics_options[] = {"Original",       "Bilinear",
                                    "Sharp bilinear", "Advanced AA",
                                    "LCD3x",          "Sharp bilinear without scanlines",
                                    "Scale2x",        "Scale2x Plus",
-                                   "Scale3x"};
+                                   "Scale3x",        "CRT leve",
+                                   "CRT completo"};
 static char *flux_mode_options[] = {"None", "Yellow", "Blue", "Black"};
 static char *no_yes_options[] = {"No", "Yes"};
 static char *yes_no_options[] = {"Yes", "No"};
@@ -639,6 +642,10 @@ int AdrenalineDraw(SceSize args, void *argp) {
         vita2d_create_shader((SceGxmProgram *)scale2x_plus_v, (SceGxmProgram *)scale2x_plus_f);
     vita2d_shader *scale3x_shader =
         vita2d_create_shader((SceGxmProgram *)scale3x_v, (SceGxmProgram *)scale3x_f);
+    vita2d_shader *crt_lite_shader =
+        vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_lite_f);
+    vita2d_shader *crt_full_shader =
+        vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_full_f);
     vita2d_shader *overlay_shader =
         vita2d_create_shader((SceGxmProgram *)texture_v, (SceGxmProgram *)texture_f);
 
@@ -842,6 +849,10 @@ int AdrenalineDraw(SceSize args, void *argp) {
             shader = scale2x_plus_shader;
         } else if (config.graphics_filtering == 8) {
             shader = scale3x_shader;
+        } else if (config.graphics_filtering == 9) {
+            shader = crt_lite_shader;
+        } else if (config.graphics_filtering == 10) {
+            shader = crt_full_shader;
         } else {
             shader = opaque_shader;
         }
