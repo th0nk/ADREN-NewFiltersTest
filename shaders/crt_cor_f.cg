@@ -1,0 +1,43 @@
+// CRT completo + mascara e gama no estilo do CRT-Hyllian (8 leituras)
+#define BEAM 5.0
+#define BOOST 1.1
+struct input { float2 video_size; float2 texture_size; float2 output_size; };
+
+float3 lin(sampler2D t, float2 uv) { float3 c = tex2D(t, uv).rgb; return c * c; }
+
+float4 main(float2 uv : TEXCOORD0, float4 wpos : WPOS,
+            uniform sampler2D tex : TEXUNIT0, uniform input IN) : COLOR
+{
+    float2 ts = IN.texture_size;
+    bool ps1 = ts.x > 600.0;                       // PS1: textura 960x544; PSP: 512x272
+    float cell = ps1 ? 1.792 : 1.0;                // pixels da textura por pixel do jogo
+    float2 c = ps1 ? float2(480.0, 272.0) : float2(0.0, 0.0);
+    float2 s = (uv * ts - c) / cell - float2(0.5, 0.25);
+    float2 i = floor(s);
+    float2 f = s - i;
+    float2 base = ((i + 0.5) * cell + c) / ts;
+    float2 d = float2(cell / ts.x, cell / ts.y);
+
+    float t = f.x, t2 = t * t, t3 = t2 * t;        // Catmull-Rom
+    float4 w = 0.5 * float4(-t3 + 2.0*t2 - t, 3.0*t3 - 5.0*t2 + 2.0,
+                            -3.0*t3 + 4.0*t2 + t, t3 - t2);
+
+    float3 r0 = w.x*lin(tex, base + float2(-d.x, 0.0)) + w.y*lin(tex, base)
+              + w.z*lin(tex, base + float2( d.x, 0.0)) + w.w*lin(tex, base + float2(2.0*d.x, 0.0));
+    float2 b1 = base + float2(0.0, d.y);
+    float3 r1 = w.x*lin(tex, b1 + float2(-d.x, 0.0)) + w.y*lin(tex, b1)
+              + w.z*lin(tex, b1 + float2( d.x, 0.0)) + w.w*lin(tex, b1 + float2(2.0*d.x, 0.0));
+
+    float3 col = r0 * exp(-BEAM * f.y * f.y) + r1 * exp(-BEAM * (1.0 - f.y) * (1.0 - f.y));
+    half3 cor = sqrt(saturate(col * BOOST));
+    half3 quad = cor * cor;
+    half k = 0.12;
+    cor = lerp(cor, quad, k);                       // ~ gama 2.4 -> 2.2
+
+    // mascara magenta / verde do Hyllian
+    half3 mask = frac(wpos.x * 0.5) < 0.5 ? half3(1.0, 0.0, 1.0) : half3(0.0, 1.0, 0.0);
+    half3 inv = 1.0 - cor;
+    half3 aceso = 1.0 - inv * inv * (0.6 + 0.4 * inv);
+    cor = lerp(cor, aceso, mask);
+    return float4(cor, 1.0);
+}
