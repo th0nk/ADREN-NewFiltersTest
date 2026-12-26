@@ -43,8 +43,6 @@
 
 #include "includes/advanced_aa_f.h"
 #include "includes/crt_full_f.h"
-#include "includes/crt_hyllian_f.h"
-#include "includes/crt_cor_f.h"
 #include "includes/crt_hl1_f.h"
 #include "includes/crt_hl2_f.h"
 #include "includes/crt_lite_f.h"
@@ -96,8 +94,8 @@ static char *graphics_options[] = {"Original",       "Bilinear",
                                    "Sharp bilinear", "Advanced AA",
                                    "LCD3x",          "Sharp bilinear without scanlines",
                                    "Scale2x",        "Scale2x Plus",
-                                   "Scale3x",        "CRT leve",
-                                   "CRT completo",     "CRT Hyllian",      "CRT cores",        "Hyllian lite"};
+                                   "Scale3x",        "CRT Lite",
+                                   "CRT Full",     "Hyllian Lite"};
 static char *flux_mode_options[] = {"None", "Yellow", "Blue", "Black"};
 static char *no_yes_options[] = {"No", "Yes"};
 static char *yes_no_options[] = {"Yes", "No"};
@@ -650,15 +648,11 @@ int AdrenalineDraw(SceSize args, void *argp) {
         vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_lite_f);
     vita2d_shader *crt_full_shader =
         vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_full_f);
-    vita2d_shader *crt_hyllian_shader =
-        vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_hyllian_f);
-    vita2d_shader *crt_cor_shader =
-        vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_cor_f);
     vita2d_shader *crt_hl1_shader =
         vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_hl1_f);
     vita2d_shader *crt_hl2_shader =
         vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_hl2_f);
-    // Alvo da primeira passagem do Hyllian lite (criado so quando usado)
+    // Render target for the first pass of Hyllian Lite (created only when used)
     vita2d_texture *hl_tex = NULL;
     int hl_tried = 0;
     vita2d_shader *overlay_shader =
@@ -839,10 +833,15 @@ int AdrenalineDraw(SceSize args, void *argp) {
             sceGxmDisplayQueueFinish();
         }
 
-        // Hyllian lite, passagem 1: filtro horizontal, uma linha do alvo por linha do jogo
+        // Option saved by an older build with more filters: fall back to Hyllian Lite
+        if (config.graphics_filtering > 11) {
+            config.graphics_filtering = 11;
+        }
+
+        // Hyllian Lite, pass 1: horizontal filter, one target row per game row
         int two_pass = 0;
         int hl_psp = (!adrenaline->pops_mode && !draw_native) || adrenaline->draw_psp_screen_in_pops;
-        if (config.graphics_filtering == 13 && (hl_psp || !draw_native)) {
+        if (config.graphics_filtering == 11 && (hl_psp || !draw_native)) {
             if (!hl_tried) {
                 hl_tex = vita2d_create_empty_texture_format(
                     SCREEN_WIDTH, SCREEN_HEIGHT, SCE_GXM_TEXTURE_FORMAT_A8B8G8R8
@@ -883,7 +882,7 @@ int AdrenalineDraw(SceSize args, void *argp) {
             vita2d_end_drawing();
         }
 
-        // Draw display (sem reiniciar o pool quando a passagem 1 ainda o usa)
+        // Draw display (keep the pool while pass 1 is still using it)
         vita2d_start_drawing_advanced(
             NULL, two_pass ? (vita2d_start_drawing_flags)0 : VITA_2D_RESET_POOL
         );
@@ -915,11 +914,7 @@ int AdrenalineDraw(SceSize args, void *argp) {
         } else if (config.graphics_filtering == 10) {
             shader = crt_full_shader;
         } else if (config.graphics_filtering == 11) {
-            shader = crt_hyllian_shader;
-        } else if (config.graphics_filtering == 12) {
-            shader = crt_cor_shader;
-        } else if (config.graphics_filtering == 13) {
-            shader = two_pass ? crt_hl2_shader : crt_hyllian_shader;
+            shader = two_pass ? crt_hl2_shader : crt_full_shader;
         } else {
             shader = opaque_shader;
         }
@@ -954,7 +949,7 @@ int AdrenalineDraw(SceSize args, void *argp) {
         }
 
         if (two_pass) {
-            // Hyllian lite, passagem 2: feixe, gama e mascara
+            // Hyllian Lite, pass 2: beam, gamma and mask
             vita2d_texture_set_filters(
                 hl_tex, SCE_GXM_TEXTURE_FILTER_POINT, SCE_GXM_TEXTURE_FILTER_POINT
             );
@@ -971,7 +966,7 @@ int AdrenalineDraw(SceSize args, void *argp) {
         }
 
         if (two_pass && hl_psp) {
-            // ja desenhado acima
+            // already drawn above
         } else if (!two_pass && ((!adrenaline->pops_mode && !draw_native)
                                  || adrenaline->draw_psp_screen_in_pops)) {
             // Copy PSP framebuffer
