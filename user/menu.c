@@ -45,6 +45,8 @@
 #include "includes/crt_full_f.h"
 #include "includes/crt_hyllian_f.h"
 #include "includes/crt_cor_f.h"
+#include "includes/crt_hl1_f.h"
+#include "includes/crt_hl2_f.h"
 #include "includes/crt_lite_f.h"
 #include "includes/advanced_aa_v.h"
 #include "includes/lcd3x_f.h"
@@ -95,7 +97,7 @@ static char *graphics_options[] = {"Original",       "Bilinear",
                                    "LCD3x",          "Sharp bilinear without scanlines",
                                    "Scale2x",        "Scale2x Plus",
                                    "Scale3x",        "CRT leve",
-                                   "CRT completo",     "CRT Hyllian",      "CRT cores"};
+                                   "CRT completo",     "CRT Hyllian",      "CRT cores",        "Hyllian lite"};
 static char *flux_mode_options[] = {"None", "Yellow", "Blue", "Black"};
 static char *no_yes_options[] = {"No", "Yes"};
 static char *yes_no_options[] = {"Yes", "No"};
@@ -652,6 +654,13 @@ int AdrenalineDraw(SceSize args, void *argp) {
         vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_hyllian_f);
     vita2d_shader *crt_cor_shader =
         vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_cor_f);
+    vita2d_shader *crt_hl1_shader =
+        vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_hl1_f);
+    vita2d_shader *crt_hl2_shader =
+        vita2d_create_shader((SceGxmProgram *)opaque_v, (SceGxmProgram *)crt_hl2_f);
+    // Alvo da primeira passagem do Hyllian lite (criado so quando usado)
+    vita2d_texture *hl_tex = NULL;
+    int hl_tried = 0;
     vita2d_shader *overlay_shader =
         vita2d_create_shader((SceGxmProgram *)texture_v, (SceGxmProgram *)texture_f);
 
@@ -830,8 +839,54 @@ int AdrenalineDraw(SceSize args, void *argp) {
             sceGxmDisplayQueueFinish();
         }
 
-        // Draw display
-        vita2d_start_drawing();
+        // Hyllian lite, passagem 1: filtro horizontal, uma linha do alvo por linha do jogo
+        int two_pass = 0;
+        int hl_psp = (!adrenaline->pops_mode && !draw_native) || adrenaline->draw_psp_screen_in_pops;
+        if (config.graphics_filtering == 13 && (hl_psp || !draw_native)) {
+            if (!hl_tried) {
+                hl_tex = vita2d_create_empty_texture_format(
+                    SCREEN_WIDTH, SCREEN_HEIGHT, SCE_GXM_TEXTURE_FORMAT_A8B8G8R8
+                );
+                hl_tried = 1;
+            }
+            two_pass = hl_tex != NULL;
+        }
+
+        if (two_pass) {
+            vita2d_texture *src = hl_psp ? psp_tex : pops_tex;
+            if (hl_psp) {
+                sceDmacMemcpy(
+                    psp_data, (void *)SCE_PSPEMU_FRAMEBUFFER, SCE_PSPEMU_FRAMEBUFFER_SIZE
+                );
+            }
+
+            vita2d_start_drawing_advanced(hl_tex, VITA_2D_RESET_POOL);
+            vita2d_clear_screen();
+            vita2d_texture_set_program(
+                crt_hl1_shader->vertexProgram, crt_hl1_shader->fragmentProgram
+            );
+            vita2d_texture_set_wvp(crt_hl1_shader->wvpParam);
+            vita2d_texture_set_vertexInput(&crt_hl1_shader->vertexInput);
+            vita2d_texture_set_fragmentInput(&crt_hl1_shader->fragmentInput);
+            vita2d_texture_set_filters(
+                src, SCE_GXM_TEXTURE_FILTER_POINT, SCE_GXM_TEXTURE_FILTER_POINT
+            );
+            if (hl_psp) {
+                vita2d_draw_texture_scale_rotate_hotspot(
+                    src, 480.0f, 136.0f, config.psp_screen_scale_x, 1.0f, 0.0, 240.0, 136.0
+                );
+            } else {
+                vita2d_draw_texture_scale_rotate_hotspot(
+                    src, 480.0f, 152.0f, config.ps1_screen_scale_x, 1.0f / 1.792f, 0.0, 480.0, 272.0
+                );
+            }
+            vita2d_end_drawing();
+        }
+
+        // Draw display (sem reiniciar o pool quando a passagem 1 ainda o usa)
+        vita2d_start_drawing_advanced(
+            NULL, two_pass ? (vita2d_start_drawing_flags)0 : VITA_2D_RESET_POOL
+        );
         vita2d_clear_screen();
 
         // Select shader
@@ -863,6 +918,8 @@ int AdrenalineDraw(SceSize args, void *argp) {
             shader = crt_hyllian_shader;
         } else if (config.graphics_filtering == 12) {
             shader = crt_cor_shader;
+        } else if (config.graphics_filtering == 13) {
+            shader = two_pass ? crt_hl2_shader : crt_hyllian_shader;
         } else {
             shader = opaque_shader;
         }
@@ -896,7 +953,27 @@ int AdrenalineDraw(SceSize args, void *argp) {
             );
         }
 
-        if ((!adrenaline->pops_mode && !draw_native) || adrenaline->draw_psp_screen_in_pops) {
+        if (two_pass) {
+            // Hyllian lite, passagem 2: feixe, gama e mascara
+            vita2d_texture_set_filters(
+                hl_tex, SCE_GXM_TEXTURE_FILTER_POINT, SCE_GXM_TEXTURE_FILTER_POINT
+            );
+            if (hl_psp) {
+                vita2d_draw_texture_scale_rotate_hotspot(
+                    hl_tex, 480.0f, 272.0f, 1.0f, config.psp_screen_scale_y, 0.0, 480.0, 136.0
+                );
+            } else {
+                vita2d_draw_texture_scale_rotate_hotspot(
+                    hl_tex, 480.0f, 272.0f, 1.0f, config.ps1_screen_scale_y * 1.792f, 0.0, 480.0,
+                    152.0
+                );
+            }
+        }
+
+        if (two_pass && hl_psp) {
+            // ja desenhado acima
+        } else if (!two_pass && ((!adrenaline->pops_mode && !draw_native)
+                                 || adrenaline->draw_psp_screen_in_pops)) {
             // Copy PSP framebuffer
             sceDmacMemcpy(psp_data, (void *)SCE_PSPEMU_FRAMEBUFFER, SCE_PSPEMU_FRAMEBUFFER_SIZE);
 
@@ -911,10 +988,12 @@ int AdrenalineDraw(SceSize args, void *argp) {
             );
         } else {
             // Draw pops screen
-            vita2d_draw_texture_scale_rotate_hotspot(
-                pops_tex, 480.0f, 272.0f, config.ps1_screen_scale_x, config.ps1_screen_scale_y, 0.0,
-                480.0, 272.0
-            );
+            if (!two_pass) {
+                vita2d_draw_texture_scale_rotate_hotspot(
+                    pops_tex, 480.0f, 272.0f, config.ps1_screen_scale_x, config.ps1_screen_scale_y,
+                    0.0, 480.0, 272.0
+                );
+            }
             if (overlay_texture) {
                 vita2d_texture_set_program(
                     overlay_shader->vertexProgram, overlay_shader->fragmentProgram
